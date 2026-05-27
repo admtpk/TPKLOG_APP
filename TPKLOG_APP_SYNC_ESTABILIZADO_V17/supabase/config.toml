@@ -1,0 +1,4 @@
+project_id = "celvhcfnhyjgosqburno"
+
+[functions.emitir-nfse]
+verify_jwt = false

@@ -1,0 +1,1363 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TPKLOG - Gestão Logística</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#111827">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <section id="loginGate" class="login-gate">
+    <form id="loginForm" class="login-card">
+      <div class="brand login-brand">
+        <div class="brand-mark"><img src="logo-tpklog.jpg" alt="TPKLOG"></div>
+        <div>
+          <strong>TPKLOG</strong>
+          <span>Entrar no sistema</span>
+        </div>
+      </div>
+      <label>Usuário ou CPF
+        <input name="user" autocomplete="username" placeholder="admin ou CPF do motorista" required>
+      </label>
+      <label>Senha
+        <input name="password" type="password" autocomplete="current-password" placeholder="Senha" required>
+      </label>
+      <button class="btn" type="submit">Entrar</button>
+      <button class="btn ghost hidden" id="quickLogin" type="button">Entrar neste computador</button>
+      <p class="helper">Gerencial: admin / 1234. Motorista: CPF / 1234. Coletor: coletor / 1234. O sistema bloqueia após 15 minutos sem uso.</p>
+    </form>
+  </section>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><img src="logo-tpklog.jpg" alt="TPKLOG"></div>
+        <div>
+          <strong>TPKLOG</strong>
+          <span>Gestão logística</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Navegação principal">
+        <button class="nav-btn active" data-view="dashboard">Painel</button>
+        <button class="nav-btn" data-view="financeiro">Painel financeiro</button>
+        <button class="nav-btn" data-view="operacional">Resultado operacional</button>
+        <button class="nav-btn" data-view="torre">Torre de controle</button>
+        <button class="nav-btn" data-view="nfs">Notas fiscais</button>
+        <button class="nav-btn" data-view="produtos">Produtos</button>
+        <button class="nav-btn" data-view="ordens">Ordens de carga</button>
+        <button class="nav-btn" data-view="xmlTratamento">Tratamento de XML</button>
+        <button class="nav-btn" data-view="frete">Tabela de frete</button>
+        <button class="nav-btn" data-view="custosViagem">Custo de viagem</button>
+        <button class="nav-btn" data-view="rotas">Rotas</button>
+        <button class="nav-btn" data-view="feriados">Feriados</button>
+        <button class="nav-btn" data-view="ocorrencias">Ocorrências</button>
+        <button class="nav-btn" data-view="picking">Picking</button>
+        <button class="nav-btn" data-view="faturas">Faturas</button>
+        <button class="nav-btn" data-view="integracoes">Integrações</button>
+        <button class="nav-btn" data-view="backup">Backup</button>
+        <button class="nav-btn" data-view="motoristas">Motoristas</button>
+        <button class="nav-btn" data-view="veiculos">Veículos</button>
+        <button class="nav-btn" data-view="mobile">Celular motorista</button>
+      </nav>
+
+      <div class="sidebar-card">
+        <span class="eyebrow">Operação hoje</span>
+        <strong id="sideToday">0 NFs em rota</strong>
+        <small id="sideIssues">0 ocorrências abertas</small>
+      </div>
+      <div class="sidebar-card sync-card">
+        <span class="eyebrow">Sistema online</span>
+        <strong id="syncStatus">Preparando sincronização</strong>
+        <small id="syncDetail">Supabase configurado</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Painel</h1>
+          <p id="pageSubtitle">Visão geral de faturamento, custos, entregas e ocorrências.</p>
+        </div>
+        <div class="actions">
+          <button class="btn ghost nf-only-action" id="exportFilteredCsv" type="button">Exportar planilha</button>
+          <button class="btn nf-only-action" data-open-modal="nfModal" type="button">Nova NF</button>
+        </div>
+      </header>
+
+      <section class="demo-alert" aria-label="Aviso de demonstração">
+        <strong>Ambiente de demonstração.</strong>
+        <span>Os dados iniciais são fictícios e servem apenas para mostrar como o sistema funciona. Nenhuma NF real da TPKLOG foi importada ainda.</span>
+      </section>
+
+      <div id="toast" class="toast hidden" role="status"></div>
+
+      <section class="filters" aria-label="Filtros">
+        <label>
+          Período
+          <select id="periodFilter">
+            <option value="todos">Todos</option>
+            <option value="2026-04">Abril/2026</option>
+            <option value="2026-05">Maio/2026</option>
+          </select>
+        </label>
+        <label>
+          Data inicial
+          <input id="startDateFilter" type="date">
+        </label>
+        <label>
+          Data final
+          <input id="endDateFilter" type="date">
+        </label>
+        <label>
+          Número da NF
+          <input id="nfFilter" type="search" placeholder="Digite a NF">
+        </label>
+        <label>
+          Cliente
+          <input id="clientFilter" type="search" placeholder="Parte do nome">
+        </label>
+        <label>
+          Ordem de carga
+          <input id="cargoOrderFilter" type="search" placeholder="Digite a ordem">
+        </label>
+        <label>
+          Fornecedor
+          <select id="supplierFilter"></select>
+        </label>
+        <label>
+          Status
+          <select id="statusFilter"></select>
+        </label>
+        <label>
+          Motorista
+          <select id="driverFilter"></select>
+        </label>
+        <label>
+          Cidade
+          <select id="cityFilter"></select>
+        </label>
+        <label>
+          Bairro
+          <select id="districtFilter"></select>
+        </label>
+      </section>
+
+      <section id="dashboard" class="view active">
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <div class="dashboard-grid">
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Faturamento mensal</h2>
+              <span>Frete calculado</span>
+            </div>
+            <div id="billingBars" class="bars"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Status das NFs</h2>
+              <span>Carteira operacional</span>
+            </div>
+            <div id="statusBars" class="bars"></div>
+          </article>
+          <article class="panel wide">
+            <div class="panel-head">
+              <h2>Performance por carro</h2>
+              <span>Receita, custo e resultado</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="vehicle" type="button">Veículo</button></th>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="driver" type="button">Motorista</button></th>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="revenue" type="button">Receita</button></th>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="cost" type="button">Custo</button></th>
+                    <th><button class="sort-header" data-sort-table="vehiclePerformance" data-sort-key="result" type="button">Resultado</button></th>
+                  </tr>
+                </thead>
+                <tbody id="vehiclePerformance"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="backup" class="view">
+        <article class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Backup e manutenção</h2>
+              <span>Salve uma cópia, restaure arquivo e faça manutenção sem atrapalhar as telas de operação.</span>
+            </div>
+          </div>
+          <div class="action-row">
+            <button class="btn ghost" id="exportBackup" type="button">Baixar backup</button>
+            <button class="btn ghost" id="importBackupButton" type="button">Importar backup</button>
+            <input id="importBackupFile" class="hidden" type="file" accept=".json,application/json">
+            <button class="btn ghost" id="resetDemo" type="button">Restaurar demo</button>
+            <button class="btn ghost danger" id="clearDemo" type="button">Zerar dados</button>
+          </div>
+          <p class="helper">O arquivo de backup continua disponível, mas a operação em vários computadores precisa usar o banco de dados como fonte principal para evitar travamentos com bases muito grandes.</p>
+        </article>
+      </section>
+
+      <section id="torre" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Torre de controle</h2>
+              <span>Carros em rota, localização do motorista, entregas feitas e ocorrências.</span>
+            </div>
+            <span class="helper">Atualiza quando o motorista usa o app</span>
+          </div>
+          <div class="mini-filter-grid tower-filters">
+            <label>Carro <input id="towerCarFilter" type="search" placeholder="Placa ou nome do carro"></label>
+            <label>Motorista <input id="towerDriverFilter" type="search" placeholder="Nome ou apelido"></label>
+            <label>Data <input id="towerDateFilter" type="date"></label>
+            <label>Nome da rota <input id="towerRouteFilter" type="search" placeholder="Parte do nome da rota"></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="date" type="button">Data</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="routeName" type="button">Rota</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="vehicle" type="button">Carro</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="driver" type="button">Motorista</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="status" type="button">Situação</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="delivered" type="button">Entregues</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="issues" type="button">Devolvidas / ocorrências</button></th>
+                  <th><button class="sort-header" data-sort-table="tower" data-sort-key="locationText" type="button">Localização</button></th>
+                </tr>
+              </thead>
+              <tbody id="controlTowerRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="financeiro" class="view">
+        <div class="kpi-grid" id="financeKpis"></div>
+        <div class="dashboard-grid">
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Faturamento por região</h2>
+              <span>JF x demais cidades</span>
+            </div>
+            <div id="financeRegionBars" class="bars"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Top fornecedores</h2>
+              <span>Receita de frete</span>
+            </div>
+            <div id="financeSupplierBars" class="bars"></div>
+          </article>
+          <article class="panel wide">
+            <div class="panel-head">
+              <h2>Performance por fornecedor</h2>
+              <span>Mercadoria, peso e frete</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="region" type="button">Região</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="goodsValue" type="button">Mercadoria</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="weight" type="button">Peso</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="goodsKg" type="button">Merc./kg</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="freightKg" type="button">Frete/kg</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="revenue" type="button">Faturamento</button></th>
+                    <th><button class="sort-header" data-sort-table="financeSuppliers" data-sort-key="avgDeliveryHours" type="button">Tempo médio</button></th>
+                  </tr>
+                </thead>
+                <tbody id="financeSupplierRows"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel wide">
+            <div class="panel-head">
+              <h2>Análise por cidade</h2>
+              <span>Cidades atendidas e receita gerada</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="city" type="button">Cidade</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="region" type="button">Região</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="points" type="button">Pontos</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="weight" type="button">Peso</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="goodsValue" type="button">Mercadoria</button></th>
+                    <th><button class="sort-header" data-sort-table="financeCities" data-sort-key="revenue" type="button">Faturamento</button></th>
+                  </tr>
+                </thead>
+                <tbody id="financeCityRows"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Top clientes JF</h2>
+              <span>Valor de mercadoria</span>
+            </div>
+            <div id="financeTopJf" class="client-ranking"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Top clientes interior</h2>
+              <span>Valor de mercadoria</span>
+            </div>
+            <div id="financeTopInt" class="client-ranking"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="operacional" class="view">
+        <div class="region-kpi-stack">
+          <div class="kpi-grid compact" id="operationalKpisAll"></div>
+          <div class="kpi-grid compact" id="operationalKpisJf"></div>
+          <div class="kpi-grid compact" id="operationalKpisInt"></div>
+        </div>
+        <div class="dashboard-grid">
+          <article class="panel wide">
+            <div class="panel-head">
+              <h2>Resultado consolidado por fornecedor / região</h2>
+              <span>Custo rateado por peso dentro da viagem</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="region" type="button">Região</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="returns" type="button">Ocorr.</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="weight" type="button">Peso</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="revenue" type="button">Receita</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="cost" type="button">Custo rateado</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="result" type="button">Resultado</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalSuppliers" data-sort-key="margin" type="button">Margem</button></th>
+                  </tr>
+                </thead>
+                <tbody id="operationalSupplierRows"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel wide">
+            <div class="panel-head">
+              <h2>Desempenho por motorista</h2>
+              <span>Viagens, receita, custo e resultado</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="driver" type="button">Motorista</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="trips" type="button">Viagens</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="returns" type="button">Ocorr.</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="weight" type="button">Peso</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="revenue" type="button">Receita</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="cost" type="button">Custo</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalDrivers" data-sort-key="result" type="button">Resultado</button></th>
+                  </tr>
+                </thead>
+                <tbody id="operationalDriverRows"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel wide alert-panel">
+            <div class="panel-head">
+              <h2>Ocorrências e devoluções</h2>
+              <span>Notas com status de problema</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="operationalReturns" data-sort-key="supplierClient" type="button">Fornecedor / cliente</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalReturns" data-sort-key="count" type="button">Ocorrências</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalReturns" data-sort-key="weight" type="button">Peso</button></th>
+                    <th><button class="sort-header" data-sort-table="operationalReturns" data-sort-key="goodsValue" type="button">Mercadoria</button></th>
+                  </tr>
+                </thead>
+                <tbody id="operationalReturnRows"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="nfs" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Controle de notas fiscais</h2>
+              <span>Status ponta a ponta</span>
+            </div>
+            <div class="actions">
+              <button class="btn ghost" data-open-modal="xmlImportModal" type="button">Importar XML</button>
+              <button class="btn ghost" data-open-modal="spreadsheetImportModal" type="button">Importar planilha</button>
+              <button class="btn ghost" data-open-modal="batchCanhotoModal" type="button">Importar canhotos</button>
+              <button class="btn ghost" id="createRouteFromSelected" type="button" disabled>Criar rota</button>
+              <button class="btn ghost" id="createPickingFromSelected" type="button" disabled>Gerar picking</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input id="selectAllInvoices" type="checkbox" aria-label="Selecionar todas as NFs filtradas"></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="number" type="button">Número NF</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="client" type="button">Cliente</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="district" type="button">Bairro</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="city" type="button">Cidade</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="insertedAt" type="button">Inserida em</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="weight" type="button">Peso</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="freight" type="button">Frete</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="cargoOrder" type="button">Ordem de carga</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="status" type="button">Status</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="route" type="button">Rota</button></th>
+                  <th><button class="sort-header" data-sort-table="nfs" data-sort-key="canhoto" type="button">Comprovantes</button></th>
+                </tr>
+              </thead>
+              <tbody id="nfRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="custosViagem" class="view">
+        <div class="panel route-cost-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Tabela de custo previsto por viagem</h2>
+              <span>Parâmetros editáveis usados na previsão de custo das rotas</span>
+            </div>
+            <div class="actions">
+              <button class="btn ghost" id="addRouteCostRule" type="button">Adicionar regra</button>
+              <button class="btn ghost" id="resetRouteCostRules" type="button">Restaurar padrão</button>
+              <button class="btn" id="saveRouteCostRules" type="button">Salvar custos</button>
+            </div>
+          </div>
+          <p class="helper freight-helper">O custo previsto considera diária, km rodado, ajudante, pedágio, alimentação e pernoite. Quando o custo real for preenchido na rota, o resultado operacional passa a usar o custo real.</p>
+          <div class="route-cost-settings">
+            <label>Ajudante padrão <input id="helperCostSetting" type="number" min="0" step="0.01"></label>
+            <label>Pernoite padrão <input id="overnightCostSetting" type="number" min="0" step="0.01"></label>
+          </div>
+          <div class="table-wrap">
+            <table class="route-cost-table">
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="routeCostRules" data-sort-key="vehicleType" type="button">Tipo veículo</button></th>
+                  <th><button class="sort-header" data-sort-table="routeCostRules" data-sort-key="loadType" type="button">Tipo carga</button></th>
+                  <th><button class="sort-header" data-sort-table="routeCostRules" data-sort-key="daily" type="button">Diária</button></th>
+                  <th><button class="sort-header" data-sort-table="routeCostRules" data-sort-key="kmRate" type="button">R$/km</button></th>
+                  <th><button class="sort-header" data-sort-table="routeCostRules" data-sort-key="jfDaily" type="button">Diária JF até 80km</button></th>
+                  <th>Ativa</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="routeCostRuleRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="produtos" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Cadastro de produtos</h2>
+              <span>Base criada automaticamente pelos XMLs das NFs</span>
+            </div>
+            <span class="helper">Preparado para picking e coletor de dados</span>
+          </div>
+          <div class="mini-filter-grid">
+            <label>Fornecedor <select id="productSupplierFilter"></select></label>
+            <label>Código <input id="productCodeFilter" type="search" placeholder="Código do produto"></label>
+            <label>Descrição <input id="productNameFilter" type="search" placeholder="Parte do nome"></label>
+            <label>DUN14 / EAN <input id="productBarcodeFilter" type="search" placeholder="Código de barras"></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="code" type="button">Código</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="name" type="button">Descrição</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="unit" type="button">Un.</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="totalQty" type="button">Qtd. XML</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="lastUnitValue" type="button">Valor unit.</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="lastValue" type="button">Último total</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="invoiceCount" type="button">NFs</button></th>
+                  <th><button class="sort-header" data-sort-table="products" data-sort-key="dun14" type="button">DUN14</button></th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="productRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Procurar produto nas NFs</h2>
+              <span>Ajuda a encontrar de qual NF saiu um produto que sobrou ou faltou na separação</span>
+            </div>
+          </div>
+          <div class="mini-filter-grid">
+            <label>Produto ou código <input id="productInvoiceSearch" type="search" placeholder="Ex: 188835 ou requeijão"></label>
+            <label>Quantidade <input id="productInvoiceQty" type="number" min="0" step="0.001" placeholder="Opcional"></label>
+            <label>Fornecedor <select id="productInvoiceSupplier"></select></label>
+            <label>Número da NF <input id="productInvoiceNf" type="search" placeholder="Opcional"></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="number" type="button">NF</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="issuedAt" type="button">Data NF</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="cargoOrder" type="button">Ordem de carga</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="code" type="button">Código</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="name" type="button">Produto</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="qty" type="button">Quantidade</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="unit" type="button">Un.</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="client" type="button">Cliente</button></th>
+                  <th><button class="sort-header" data-sort-table="productLookup" data-sort-key="city" type="button">Cidade</button></th>
+                </tr>
+              </thead>
+              <tbody id="productLookupRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="ordens" class="view">
+        <div class="cargo-layout">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Ordens de carga</h2>
+                <span>NFs agrupadas pela ordem de carga extraída da observação do XML</span>
+              </div>
+              <span class="helper" id="cargoOrderCount">0 ordem(ns)</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="cargoOrder" type="button">Ordem de carga</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="nfs" type="button">NFs</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="delivered" type="button">Entregues</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="canhoto" type="button">Canhotos</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="pendingDelivery" type="button">Pend. entrega</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrders" data-sort-key="issues" type="button">Ocorrências</button></th>
+                  </tr>
+                </thead>
+                <tbody id="cargoOrderRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <aside class="panel cargo-detail">
+            <div class="panel-head">
+              <div>
+                <h2 id="cargoOrderTitle">Dashboard da ordem</h2>
+              <span id="cargoOrderSubtitle">Clique no número de uma ordem de carga para abrir o resumo</span>
+              </div>
+            </div>
+            <div id="cargoOrderDashboard"></div>
+            <div class="table-wrap cargo-nfs-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th><button class="sort-header" data-sort-table="cargoOrderInvoices" data-sort-key="number" type="button">NF</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrderInvoices" data-sort-key="client" type="button">Cliente</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrderInvoices" data-sort-key="city" type="button">Cidade</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrderInvoices" data-sort-key="status" type="button">Status</button></th>
+                    <th><button class="sort-header" data-sort-table="cargoOrderInvoices" data-sort-key="canhoto" type="button">Comprovantes</button></th>
+                  </tr>
+                </thead>
+                <tbody id="cargoOrderInvoiceRows"></tbody>
+              </table>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="xmlTratamento" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Tratamento de XML</h2>
+              <span>Regras para extrair dados da observação/complemento de cada fornecedor</span>
+            </div>
+            <div class="actions">
+              <button class="btn ghost" id="addXmlRule" type="button">Adicionar regra</button>
+              <button class="btn ghost" id="resetXmlRules" type="button">Restaurar padrão</button>
+              <button class="btn" id="saveXmlRules" type="button">Salvar regras</button>
+            </div>
+          </div>
+          <p class="helper">Use “após marcador” quando a informação vier depois de um texto fixo, como <strong>CG.:</strong> na ITA ou <strong>NroCarga:</strong> na DEC. Se não existir no XML, você pode pedir preenchimento manual na importação ou deixar como “ordem não informada”.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="xmlRules" data-sort-key="field" type="button">Campo</button></th>
+                  <th><button class="sort-header" data-sort-table="xmlRules" data-sort-key="supplier" type="button">Empresa</button></th>
+                  <th><button class="sort-header" data-sort-table="xmlRules" data-sort-key="mode" type="button">Como encontrar</button></th>
+                  <th><button class="sort-header" data-sort-table="xmlRules" data-sort-key="marker" type="button">Marcador</button></th>
+                  <th><button class="sort-header" data-sort-table="xmlRules" data-sort-key="missingAction" type="button">Se não encontrar</button></th>
+                  <th>Ativa</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="xmlRuleRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="frete" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Tabela de frete</h2>
+              <span>Contratos editáveis por fornecedor, região e base de cálculo</span>
+            </div>
+            <div class="actions">
+              <button class="btn ghost" id="addFreightRule" type="button">Adicionar regra</button>
+              <button class="btn ghost" id="resetFreightRules" type="button">Restaurar padrão</button>
+              <button class="btn" id="saveFreightRules" type="button">Salvar e recalcular</button>
+            </div>
+          </div>
+          <p class="helper freight-helper">Use fornecedor “PADRÃO” para a regra geral. Regras específicas, como DEC e DVL, têm prioridade sobre a regra padrão.</p>
+          <div class="table-wrap">
+            <table class="freight-table">
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="freightRules" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="freightRules" data-sort-key="region" type="button">Região</button></th>
+                  <th><button class="sort-header" data-sort-table="freightRules" data-sort-key="basis" type="button">Base</button></th>
+                  <th><button class="sort-header" data-sort-table="freightRules" data-sort-key="value" type="button">Valor</button></th>
+                  <th>Observação</th>
+                  <th>Ativa</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="freightRuleRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="rotas" class="view">
+        <div class="panel route-builder-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Montar carga / roteirização</h2>
+              <span>Cole números de NF, digite manualmente ou leia a chave de acesso com o leitor</span>
+            </div>
+          </div>
+          <form id="routeBuilderForm" class="route-builder">
+            <label>Nome da rota <input name="name" placeholder="Ex: Barbacena 21/05"></label>
+            <label>Data de saída <input name="date" type="date" required></label>
+            <label>Placa / veículo <select name="vehicle" id="routeVehicleSelect" required></select></label>
+            <label>Motorista <select name="driver" id="routeDriverSelect" required></select></label>
+            <label>Ajudante <input name="helperName" list="helperOptions" placeholder="Nome do ajudante"></label>
+            <label>Tipo de carga
+              <select name="loadType">
+                <option value="seco">Seco / térmico</option>
+                <option value="refrigerado">Refrigerado / congelado</option>
+              </select>
+            </label>
+            <label>KM previsto <input name="estimatedKm" type="number" min="0" step="0.1" placeholder="Ex: 180"></label>
+            <label>Pedágio previsto <input name="toll" type="number" min="0" step="0.01" placeholder="0,00"></label>
+            <label>Alimentação prevista <input name="meal" type="number" min="0" step="0.01" placeholder="0,00"></label>
+            <label class="check-label"><input name="overnight" type="checkbox"> Teve pernoite</label>
+            <label>Custo previsto <input name="predictedCost" type="number" min="0" step="0.01" placeholder="Automático e editável"></label>
+            <label class="wide-field">Observação para o motorista
+              <input name="observation" placeholder="Ex: conferir boleto, levar comprovante, atenção ao horário">
+            </label>
+            <label class="route-nf-input">NFs ou chaves de acesso
+              <textarea name="invoiceNumbers" rows="7" placeholder="Cole uma NF por linha, leia a chave com leitor ou separe por espaço"></textarea>
+            </label>
+            <div id="routeDraftSummary" class="route-draft-summary hidden"></div>
+            <div id="routeConflictBox" class="route-conflicts hidden"></div>
+            <div class="modal-actions route-actions">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Gerar rota</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel route-filter-panel">
+          <div class="route-filter-grid">
+            <label>Buscar rota ou NF <input id="routeSearchFilter" type="search" placeholder="Nome da rota, NF, motorista ou placa"></label>
+            <label>Data inicial <input id="routeStartFilter" type="date"></label>
+            <label>Data final <input id="routeEndFilter" type="date"></label>
+            <button class="btn ghost" id="copySellerRoutes" type="button">Copiar resumo para vendedores</button>
+          </div>
+        </div>
+        <div id="routeCards" class="route-list compact-routes"></div>
+      </section>
+
+      <section id="feriados" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Calendário de feriados</h2>
+              <span>Avisa quando uma NF for roteirizada em cidade com feriado na data, no dia anterior ou no dia seguinte</span>
+            </div>
+          </div>
+          <form id="holidayForm" class="form-grid">
+            <input type="hidden" name="id">
+            <label>Data <input name="date" type="date" required></label>
+            <label>Cidade <input name="city" placeholder="Nacional ou nome da cidade" required></label>
+            <label>Nome <input name="name" placeholder="Ex: Dia do Trabalho" required></label>
+            <label>Tipo
+              <select name="type">
+                <option value="NACIONAL">Nacional</option>
+                <option value="MUNICIPAL">Municipal</option>
+                <option value="PONTO FACULTATIVO">Ponto facultativo</option>
+              </select>
+            </label>
+            <div class="modal-actions wide-field">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Salvar feriado</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="holidays" data-sort-key="date" type="button">Data</button></th>
+                  <th><button class="sort-header" data-sort-table="holidays" data-sort-key="city" type="button">Cidade</button></th>
+                  <th><button class="sort-header" data-sort-table="holidays" data-sort-key="name" type="button">Feriado</button></th>
+                  <th><button class="sort-header" data-sort-table="holidays" data-sort-key="type" type="button">Tipo</button></th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="holidayRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="ocorrencias" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Tratamento de ocorrências</h2>
+              <span>Protocolo, reentrega cobrável e ressarcimento por fornecedor</span>
+            </div>
+          </div>
+          <div class="mini-filter-grid">
+            <label>Status <select id="occurrenceStatusFilter"></select></label>
+            <label>Fornecedor <select id="occurrenceSupplierFilter"></select></label>
+            <label>Protocolo <input id="occurrenceProtocolFilter" type="search" placeholder="Digite o protocolo"></label>
+            <label>Cobrança
+              <select id="occurrenceChargeFilter">
+                <option value="todos">Todos</option>
+                <option value="cobrar">Marcadas para cobrar</option>
+                <option value="nao-cobrar">Não cobrar</option>
+              </select>
+            </label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="number" type="button">NF</button></th>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="client" type="button">Cliente</button></th>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="status" type="button">Ocorrência</button></th>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="protocol" type="button">Protocolo</button></th>
+                  <th><button class="sort-header" data-sort-table="occurrences" data-sort-key="freight" type="button">Frete</button></th>
+                  <th>Cobrar fornecedor</th>
+                </tr>
+              </thead>
+              <tbody id="occurrenceRows"></tbody>
+            </table>
+          </div>
+          <div class="panel-head sub-panel-head">
+            <div>
+              <h2>Despesas por fornecedor</h2>
+              <span>Comprovantes lançados pelo motorista para conferência e cobrança</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fornecedor</th>
+                  <th>Comprovantes</th>
+                  <th>Valor</th>
+                  <th>Tipos</th>
+                  <th>Últimos lançamentos</th>
+                </tr>
+              </thead>
+              <tbody id="expenseSupplierRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="picking" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Picking / separação</h2>
+              <span>Informe NFs para gerar lista consolidada por produto, unidade, caixa e fração</span>
+            </div>
+          </div>
+          <div id="collectorApp" class="collector-app">
+            <div class="collector-section">
+              <strong>Pickings disponíveis</strong>
+              <span>Escolha o serviço de separação antes de começar a bipar.</span>
+              <div id="collectorJobList" class="collector-job-list"></div>
+            </div>
+            <div class="collector-top">
+              <div>
+                <strong>Coletor TPKLOG</strong>
+                <span id="collectorJobMeta">Aguardando picking</span>
+              </div>
+              <button class="btn small ghost" id="finishCollectorPicking" type="button">Finalizar</button>
+            </div>
+            <div class="collector-section">
+              <div class="collector-inline-head">
+                <strong>NFs deste picking</strong>
+                <button class="btn small ghost" id="toggleCollectorInvoices" type="button">Ver NFs</button>
+              </div>
+              <input id="collectorInvoiceSearch" autocomplete="off" placeholder="Buscar NF neste picking">
+              <div id="collectorInvoiceList" class="collector-invoice-list"></div>
+            </div>
+            <label class="collector-scan">Bip produto
+              <input id="collectorBarcodeInput" inputmode="numeric" autocomplete="off" placeholder="Leia o código de barras ou digite o código">
+            </label>
+            <div class="collector-camera-actions">
+              <button class="btn" id="startCollectorCamera" type="button">Abrir câmera</button>
+              <button class="btn ghost hidden" id="stopCollectorCamera" type="button">Fechar câmera</button>
+              <label class="btn ghost collector-photo-label">
+                Ler foto
+                <input id="collectorPhotoInput" type="file" accept="image/*" capture="environment">
+              </label>
+            </div>
+            <div id="collectorCameraBox" class="collector-camera-box hidden">
+              <video id="collectorCameraVideo" playsinline muted></video>
+              <div class="collector-camera-guide"></div>
+            </div>
+            <div id="collectorScanFeedback" class="collector-feedback">Passe o produto no leitor.</div>
+            <div class="collector-totals" id="collectorTotals"></div>
+            <label class="check-label collector-filter">
+              <input id="collectorOnlyMissing" type="checkbox" checked> Listar somente produtos com falta
+            </label>
+            <div id="collectorRows" class="collector-rows"></div>
+          </div>
+          <form id="pickingForm" class="route-builder">
+            <label class="route-nf-input">NFs para separar
+              <textarea name="invoiceNumbers" rows="5" placeholder="Cole as NFs ou chaves de acesso"></textarea>
+            </label>
+            <div class="modal-actions route-actions">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Gerar picking</button>
+            </div>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="supplier" type="button">Fornecedor</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="code" type="button">Código</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="name" type="button">Produto</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="unit" type="button">Un.</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="qty" type="button">Qtd.</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="dun14" type="button">DUN14</button></th>
+                  <th><button class="sort-header" data-sort-table="picking" data-sort-key="nfs" type="button">NFs</button></th>
+                </tr>
+              </thead>
+              <tbody id="pickingRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="faturas" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Faturas e contas a receber</h2>
+              <span>Selecione ordens de carga do mesmo fornecedor para gerar pré-fatura de frete e ressarcimentos</span>
+            </div>
+          </div>
+          <div class="mini-filter-grid">
+            <label>Fornecedor <select id="invoiceBillingSupplier"></select></label>
+            <label>Ordem de carga <input id="invoiceBillingOrder" type="search" placeholder="Opcional"></label>
+            <label>Empresa faturadora
+              <select id="billingCompany">
+                <option>TPK Transportes</option>
+                <option>TPK Logística Shine</option>
+              </select>
+            </label>
+            <label>Formato da fatura
+              <select id="billingMode">
+                <option value="separated">Separada por ordem de carga</option>
+                <option value="consolidated">OCs consolidadas</option>
+              </select>
+            </label>
+            <label>Tipo de serviço
+              <select id="billingServiceType">
+                <option value="transporte_municipal">Transporte municipal de cargas</option>
+                <option value="logistica">Serviço logístico</option>
+                <option value="reentrega">Reentrega / ressarcimento</option>
+                <option value="descarga">Descarga / despesa reembolsável</option>
+              </select>
+            </label>
+            <label class="wide-field">Descrição do serviço
+              <input id="billingServiceDescription" type="text" placeholder="Ex: Frete de distribuição conforme ordens selecionadas">
+            </label>
+            <label>Alíquota ISS %
+              <input id="billingIssRate" type="text" inputmode="decimal" value="2,00">
+            </label>
+            <label>Valor ISS
+              <input id="billingIssValue" type="text" inputmode="decimal" placeholder="Automático">
+            </label>
+            <button class="btn" id="generateBillingPreview" type="button">Atualizar pré-fatura</button>
+            <button class="btn ghost" id="printBillingPreview" type="button">Imprimir</button>
+            <button class="btn ghost" id="downloadBillingHtml" type="button">Baixar HTML</button>
+            <button class="btn ghost" id="emitServiceInvoiceDraft" type="button">Emitir NF serviço</button>
+          </div>
+          <div id="fiscalStatusPanel" class="fiscal-status-panel hidden"></div>
+          <div id="billingOrderSelection" class="billing-order-selection"></div>
+          <div id="billingPreview"></div>
+        </div>
+      </section>
+
+      <section id="integracoes" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Integrações e aplicativos</h2>
+              <span>Mapa técnico para transformar esta versão PWA em desktop, Android, iOS, coletor e fiscal</span>
+            </div>
+          </div>
+          <div class="integration-grid">
+            <article class="card"><strong>Desktop gerencial</strong><p>Empacotar o PWA com Electron/Tauri e banco local ou servidor.</p></article>
+            <article class="card"><strong>Motorista Android/iOS</strong><p>PWA instalável agora; app nativo exige backend para login, GPS a cada 5 min e anexos.</p></article>
+            <article class="card"><strong>Coletor de dados</strong><p>Fluxo de picking por código de barras, DUN14 e divergência por unidade/caixa.</p></article>
+            <article class="card"><strong>NFS-e Juiz de Fora</strong><p>Integração via WebService ABRASF 2.02 com certificado ICP-Brasil no servidor.</p></article>
+            <article class="card"><strong>CT-e</strong><p>Integração direta SEFAZ ou via API Bsoft, com certificado e homologação fiscal.</p></article>
+            <article class="card"><strong>Tempo real</strong><p>Serviço de localização, geofence do endereço da NF e alerta quando entrega sair do raio permitido.</p></article>
+          </div>
+        </div>
+      </section>
+
+      <section id="motoristas" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Cadastro de motoristas</h2>
+              <span>Nome, CPF e telefone evitam duplicidade</span>
+            </div>
+          </div>
+          <form id="driverForm" class="form-grid">
+            <input type="hidden" name="id">
+            <label>Nome <input name="name" required placeholder="Nome completo"></label>
+            <label>Apelido <input name="nickname" placeholder="Ex: Marcelo, Cloves, Zé"></label>
+            <label>CPF <input name="cpf" required placeholder="000.000.000-00"></label>
+            <label>Telefone <input name="phone" required placeholder="(32) 99999-9999"></label>
+            <label>CNH <input name="license" placeholder="Número da CNH"></label>
+            <label class="wide-field">Endereço <input name="address" placeholder="Rua, número, bairro, cidade"></label>
+            <label>Foto/PDF CNH <input name="licenseFile" type="file" accept="application/pdf,image/*"></label>
+            <label>Comprovante residência <input name="residenceFile" type="file" accept="application/pdf,image/*"></label>
+            <div class="modal-actions wide-field">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Salvar motorista</button>
+            </div>
+          </form>
+          <div class="inline-import">
+            <label>Importar motoristas por planilha <input id="driverSheetImport" type="file" accept=".xlsx,.xls,.csv" multiple></label>
+            <span class="helper">Pode ser planilha genérica: procuro Nome, CPF, Telefone, CNH e Endereço.</span>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Cadastro de ajudantes</h2>
+              <span>Sem necessidade de anexar documento</span>
+            </div>
+          </div>
+          <form id="helperForm" class="form-grid">
+            <input type="hidden" name="id">
+            <label>Nome <input name="name" required placeholder="Nome completo"></label>
+            <label>CPF <input name="cpf" required placeholder="000.000.000-00"></label>
+            <label>Telefone <input name="phone" required placeholder="(32) 99999-9999"></label>
+            <div class="modal-actions wide-field">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Salvar ajudante</button>
+            </div>
+          </form>
+        </div>
+        <div class="cards-grid" id="driverCards"></div>
+        <datalist id="helperOptions"></datalist>
+        <div class="cards-grid" id="helperCards"></div>
+      </section>
+
+      <section id="veiculos" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Cadastro de veículos</h2>
+              <span>Placa é obrigatória e evita duplicidade</span>
+            </div>
+          </div>
+          <form id="vehicleForm" class="form-grid">
+            <input type="hidden" name="id">
+            <label>Placa <input name="plate" required placeholder="ABC-1D23"></label>
+            <label>Nome do veículo <input name="name" placeholder="Ex: Fiorino do Cloves"></label>
+            <label>Tipo
+              <select name="type">
+                <option value="utilitario">Utilitário</option>
+                <option value="van">Van</option>
+                <option value="vuc">VUC</option>
+                <option value="caminhao34">Caminhão 3/4</option>
+                <option value="truck">Caminhão truck</option>
+                <option value="toco">Caminhão toco</option>
+              </select>
+            </label>
+            <label>Capacidade <input name="capacity" placeholder="Ex: 1500 kg"></label>
+            <label>Motorista vinculado <select name="driverId" id="vehicleDriverSelect"></select></label>
+            <label class="check-label"><input name="refrigerated" type="checkbox"> Refrigerada</label>
+            <label class="check-label"><input name="frozen" type="checkbox"> Congelada</label>
+            <label class="check-label"><input name="dry" type="checkbox"> Seca</label>
+            <label>Documento do carro <input name="vehicleDoc" type="file" accept="application/pdf,image/*"></label>
+            <label>ANTT <input name="anttDoc" type="file" accept="application/pdf,image/*"></label>
+            <div class="modal-actions wide-field">
+              <button class="btn ghost" type="reset">Limpar</button>
+              <button class="btn" type="submit">Salvar veículo</button>
+            </div>
+          </form>
+          <div class="inline-import">
+            <label>Importar veículos por planilha <input id="vehicleSheetImport" type="file" accept=".xlsx,.xls,.csv" multiple></label>
+            <span class="helper">Pode ser planilha genérica: procuro Placa, Tipo, Capacidade e Motorista.</span>
+          </div>
+        </div>
+        <div class="cards-grid" id="vehicleCards"></div>
+      </section>
+
+      <section id="mobile" class="view">
+        <div class="phone-shell">
+          <div class="phone-top">
+            <strong>TPKLOG Motorista</strong>
+            <select id="mobileDriver"></select>
+          </div>
+          <div class="mobile-mode-tabs">
+            <button class="btn small" data-mobile-mode="rota" type="button">Ir para rota</button>
+            <button class="btn small ghost" data-mobile-mode="embarque" type="button">Conferência Embarque</button>
+          </div>
+          <div id="mobileRoutePanel" class="mobile-mode-panel">
+            <div id="mobileStops" class="mobile-stops"></div>
+            <div id="mobileDoneStops" class="mobile-stops"></div>
+            <form id="driverExpenseForm" class="mobile-expense-form">
+              <h3>Comprovante de gasto</h3>
+              <label>Rota <select name="routeId" id="mobileExpenseRoute"></select></label>
+              <label>Fornecedor <select name="supplier" id="mobileExpenseSupplier"></select></label>
+              <label>NF vinculada <select name="invoiceId" id="mobileExpenseInvoice"></select></label>
+              <label>Tipo
+                <select name="type">
+                  <option>Pedágio</option>
+                  <option>Descarga paga</option>
+                  <option>Avaria</option>
+                  <option>Falta de produto</option>
+                  <option>Hotel</option>
+                  <option>Outros</option>
+                </select>
+              </label>
+              <label>Foto/PDF <input name="file" type="file" accept="image/*,application/pdf" capture="environment" required></label>
+              <label>Valor da despesa <input name="amount" type="number" min="0" step="0.01" placeholder="0,00" required></label>
+              <label>Observação <input name="note" placeholder="Opcional"></label>
+              <button class="btn" type="submit">Salvar gasto</button>
+            </form>
+            <div id="mobileExpenseList" class="mobile-expense-list"></div>
+          </div>
+          <div id="mobileBoardingPanel" class="mobile-mode-panel hidden">
+            <section class="mobile-card">
+              <h3>Conferência Embarque</h3>
+              <p class="helper">Leia a chave da NF ou digite o número para confirmar que a mercadoria entrou no carro.</p>
+              <label>NF ou chave de acesso
+                <input id="boardingScanInput" inputmode="numeric" autocomplete="off" placeholder="Bipe ou digite a NF">
+              </label>
+              <button class="btn" id="boardingScanButton" type="button">Conferir NF</button>
+              <div id="boardingFeedback" class="boarding-feedback"></div>
+            </section>
+            <div id="boardingSummary" class="boarding-summary"></div>
+            <div id="boardingInvoices" class="mobile-stops"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="nfModal" class="modal">
+    <form method="dialog" id="nfForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Nova nota fiscal</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <div class="form-grid">
+        <label>NF <input name="number" required placeholder="Ex: 45891"></label>
+        <label>Fornecedor <input name="supplier" required placeholder="Ex: DVL"></label>
+        <label>Cliente <input name="client" required placeholder="Ex: Mercado Central"></label>
+        <label>Cidade <input name="city" required placeholder="Ex: Juiz de Fora"></label>
+        <label>Peso kg <input name="weight" required type="number" min="0" step="0.1"></label>
+        <label>Valor mercadoria <input name="goodsValue" required type="number" min="0" step="0.01"></label>
+        <label>Ordem de carga <input name="cargoOrder" placeholder="Ordem de carga, se houver"></label>
+        <label>Região
+          <select name="region">
+            <option value="JF">JF</option>
+            <option value="INT">Interior</option>
+          </select>
+        </label>
+        <label>Motorista
+          <select name="driver" id="newNfDriver"></select>
+        </label>
+      </div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" value="default" type="submit">Salvar NF</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="statusModal" class="modal">
+    <form method="dialog" id="statusForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Alterar status da NF</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <input type="hidden" name="nfId">
+      <p class="helper" id="statusNfHint">Selecione o novo status e registre a observação quando necessário.</p>
+      <label>Status
+        <select name="type" id="statusTypeSelect"></select>
+      </label>
+      <label id="statusNoteWrap">Observação
+        <textarea name="note" rows="4" placeholder="Descreva o que aconteceu na rua"></textarea>
+      </label>
+      <label id="statusNewInvoiceWrap" class="hidden">Nova NF refaturada
+        <input name="newInvoiceNumber" placeholder="Digite o número da nova NF quando receber">
+        <span class="helper">Se o fornecedor ainda não enviou a nova NF, pode salvar em branco e preencher depois no desktop.</span>
+      </label>
+      <label>Canhoto da NF
+        <input name="canhoto" type="file" accept="application/pdf,image/*" capture="environment">
+        <span class="helper">Anexe PDF, JPG ou foto do comprovante. Também pode copiar um print e colar com Ctrl+V com esta tela aberta.</span>
+      </label>
+      <label>NF parcial / devolução parcial
+        <input name="partialReturnProof" type="file" accept="application/pdf,image/*" capture="environment">
+        <span class="helper">Use quando houve entrega parcial e precisa registrar a NF ou foto da devolução parcial.</span>
+      </label>
+      <label>Fotos do local ou mercadoria
+        <input name="statusPhotos" type="file" accept="image/*" capture="environment" multiple>
+        <span class="helper">Use para local fechado, mercadoria entregue, avaria ou qualquer prova da visita. Pode anexar mais de uma foto.</span>
+      </label>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" value="default" type="submit">Salvar status</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="mobilePickingModal" class="modal">
+    <form method="dialog" class="modal-body mobile-picking-modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="mobilePickingTitle">Conferir produtos da NF</h2>
+          <p class="helper" id="mobilePickingSubtitle">Leia o código de barras pelo celular ou digite o código.</p>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <input type="hidden" id="mobilePickingInvoiceId">
+      <div class="collector-scan-row">
+        <input id="mobilePickingCode" type="search" placeholder="Código de barras, DUN14 ou código do produto">
+        <button class="btn" id="mobilePickingRegister" type="button">Registrar leitura</button>
+        <button class="btn ghost" id="mobilePickingCamera" type="button">Usar câmera</button>
+      </div>
+      <div id="mobilePickingFeedback" class="collector-feedback"></div>
+      <video id="mobilePickingVideo" class="collector-video hidden" playsinline muted></video>
+      <div id="mobilePickingRows" class="collector-list"></div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Fechar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="batchCanhotoModal" class="modal">
+    <form method="dialog" id="batchCanhotoForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Importar canhotos</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <p class="helper">O sistema tenta ler o PDF ou imagem, recortar cada canhoto e localizar o número da NF por OCR. Quando encontrar uma NF cadastrada, anexa automaticamente o canhoto recortado.</p>
+      <label>PDFs ou imagens
+        <input name="files" type="file" accept="application/pdf,image/*" multiple>
+      </label>
+      <div id="batchCanhotoResult" class="helper"></div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" value="default" type="submit">Importar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="xmlImportModal" class="modal">
+    <form method="dialog" id="xmlImportForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Importar XML de NF-e</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <p class="helper">Selecione vários XMLs de NF-e. O sistema vai puxar número, fornecedor, cliente, endereço, peso, valor, chave de acesso e produtos.</p>
+      <label>Arquivos XML avulsos
+        <input name="xmlFiles" type="file" accept=".xml,text/xml,application/xml" multiple>
+      </label>
+      <label>Pasta com XMLs
+        <input name="xmlFolder" type="file" accept=".xml,text/xml,application/xml" multiple webkitdirectory>
+        <span class="helper" id="xmlFolderSelectionInfo">Use esta opção quando receber uma pasta cheia de XMLs do fornecedor. Pode escolher uma pasta, depois clicar novamente e escolher outra.</span>
+      </label>
+      <label>Ordem de carga manual para XML sem ordem de carga
+        <input name="manualCargoOrder" placeholder="Opcional. Ex: 636999">
+        <span class="helper">Se a regra do fornecedor não encontrar a ordem no complemento, este valor será usado nos XMLs importados.</span>
+      </label>
+      <label>Quando faltar ordem de carga
+        <select name="missingCargoOrderAction">
+          <option value="manual">Usar ordem manual ou marcar não informada</option>
+          <option value="unknown">Não solicitar e marcar não informada</option>
+          <option value="ignore">Deixar em branco</option>
+        </select>
+      </label>
+      <div id="xmlImportResult" class="helper"></div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" id="runXmlImport" value="default" type="button">Importar XMLs</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="spreadsheetImportModal" class="modal">
+    <form method="dialog" id="spreadsheetImportForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Importar planilha de NFs</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <p class="helper">Use para fornecedores que não enviam XML, como DANONE/PLF. A coluna BU / Cliente Colog identifica o fornecedor; PLF entra como DANONE. Se a NF vier vazia, o sistema usa os últimos 6 dígitos do Número do Pedido.</p>
+      <label>Planilha Excel ou CSV
+        <input name="sheetFiles" type="file" accept=".xlsx,.xls,.csv,text/csv" multiple>
+      </label>
+      <label>Ordem de carga para linhas sem informação
+        <input name="defaultCargoOrder" placeholder="Opcional">
+      </label>
+      <div id="spreadsheetImportResult" class="helper"></div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" id="runSpreadsheetImport" value="default" type="button">Importar planilha</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="productModal" class="modal">
+    <form method="dialog" id="productForm" class="modal-body">
+      <div class="modal-head">
+        <h2>Editar produto</h2>
+        <button class="icon-btn" value="cancel" aria-label="Fechar" type="submit">x</button>
+      </div>
+      <input type="hidden" name="id">
+      <div class="form-grid">
+        <label>Fornecedor <input name="supplier" required></label>
+        <label>Código <input name="code" required></label>
+        <label>Descrição <input name="name" required></label>
+        <label>Unidade <input name="unit"></label>
+        <label>Valor unitário <input name="lastUnitValue" type="number" min="0" step="0.0001"></label>
+        <label>Último valor total <input name="lastValue" type="number" min="0" step="0.01"></label>
+        <label>Código de barras <input name="barcode" placeholder="Opcional"></label>
+        <label>DUN14 <input name="dun14" placeholder="Código da caixa master"></label>
+        <label>Endereço picking <input name="pickingAddress" placeholder="Rua / posição / pallet"></label>
+      </div>
+      <menu class="modal-actions">
+        <button class="btn ghost" value="cancel" type="submit">Cancelar</button>
+        <button class="btn" value="default" type="submit">Salvar produto</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="canhotoModal" class="modal canhoto-modal">
+    <div class="modal-body">
+      <div class="modal-head">
+        <div>
+          <h2 id="canhotoTitle">Canhoto da NF</h2>
+          <p class="helper" id="canhotoMeta"></p>
+        </div>
+        <button class="icon-btn" id="closeCanhotoModal" aria-label="Fechar" type="button">x</button>
+      </div>
+      <div class="canhoto-preview" id="canhotoPreview"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="shareCanhoto" type="button">Compartilhar</button>
+        <a class="btn ghost" id="canhotoWhatsapp" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn ghost" id="canhotoEmail">E-mail</a>
+        <a class="btn" id="canhotoDownload">Baixar</a>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="danfeModal" class="modal danfe-modal">
+    <div class="modal-body">
+      <div class="modal-head">
+        <div>
+          <h2 id="danfeTitle">DANFE</h2>
+          <p class="helper" id="danfeMeta"></p>
+        </div>
+        <button class="icon-btn" id="closeDanfeModal" aria-label="Fechar" type="button">x</button>
+      </div>
+      <div id="danfePreview" class="danfe-preview"></div>
+      <p class="helper paste-helper">Com esta NF aberta, cole Ctrl+V para anexar um print ou recorte como canhoto.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="printDanfe" type="button">Imprimir</button>
+        <a class="btn ghost" id="danfeGps" target="_blank" rel="noopener">Abrir no GPS</a>
+        <a class="btn" id="downloadXml">Baixar XML</a>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="routeModal" class="modal route-modal">
+    <div class="modal-body">
+      <div class="modal-head">
+        <div>
+          <h2>Detalhe da rota</h2>
+          <p class="helper" id="routeDetailHint">Selecione uma rota</p>
+        </div>
+        <button class="icon-btn" id="closeRouteModal" aria-label="Fechar" type="button">x</button>
+      </div>
+      <div id="routeDetail"></div>
+    </div>
+  </dialog>
+
+  <script>
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
